@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from scripts.import_dataset import import_dataset
 from twiggy import agent, core
@@ -401,6 +403,26 @@ def create_app(db_path: str | None = None, *, enable_simulator: bool = True) -> 
     @app.get("/api/agent/usual")
     def get_usual_meal(user: ProfileResponse = Depends(current_user)) -> dict[str, object]:
         return {"usual": core.get_usual_meal_suggestion(user, db_path=app.state.db_path)}
+
+    # Serve built React frontend from the same origin when frontend/dist exists.
+    frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    index_html = frontend_dist / "index.html"
+    if index_html.is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        dist_root = frontend_dist.resolve()
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str) -> FileResponse:
+            if full_path == "api" or full_path.startswith("api/") or full_path == "mcp" or full_path.startswith("mcp/"):
+                raise HTTPException(status_code=404, detail="Not found")
+            if full_path:
+                candidate = (dist_root / full_path).resolve()
+                if candidate.is_relative_to(dist_root) and candidate.is_file():
+                    return FileResponse(candidate)
+            return FileResponse(index_html)
 
     return app
 
