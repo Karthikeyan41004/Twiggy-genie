@@ -1,0 +1,2 @@
+# Twiggy Genie reports directory
+# Run `python evaluations/run_evals.py --limit 25` with GEMINI_API_KEY set to generate live reports.
